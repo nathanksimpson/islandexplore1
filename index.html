@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Island Explorer: A Survival Adventure Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    html, body {
+        height: 100%;
+        margin: 0;
+        background-color: #e0f2fe; /* Light blue ocean background */
+    }
+    body { font-family: 'Inter', sans-serif; }
+    .font-fredoka { font-family: 'Fredoka One', cursive; }
+
+    .game-active-body {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden; 
+    }
+    
+    #game-board-container {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-grow: 1;
+        overflow: hidden;
+        padding: 1rem; /* Ensure outer padding */
+    }
+
+    .game-board-wrapper { 
+        position: relative;
+        width: 100%;
+        padding-bottom: 55%; 
+        max-width: 900px;
+        margin: auto;
+        overflow: visible; /* Allow outlines to bleed */
+    }
+    
+    .game-board {
+        position: absolute;
+        /* Add buffer to prevent outline clipping */
+        top: 2%;
+        left: 2%;
+        width: 96%;
+        height: 96%;
+    }
+
+    .board-space {
+        position: absolute;
+        box-sizing: border-box;
+        filter: url(#hex-outline);
+        cursor: default; /* Default cursor, drag to move */
+        transition: transform 0.2s ease-in-out, opacity 0.5s ease-in-out;
+    }
+    /* Only hover scale if it's a valid drop target */
+    .board-space.valid-move:hover {
+        transform: scale(1.05);
+        z-index: 10;
+        cursor: pointer;
+    }
+    /* Mobile touch-friendly tap targets */
+    .board-space.valid-move {
+        -webkit-tap-highlight-color: rgba(167, 243, 208, 0.5);
+        touch-action: manipulation;
+    }
+
+    .hex-content {
+        width: 100%;
+        height: 100%;
+        clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 5%;
+        text-align: center;
+        transition: background-color 0.5s ease-in-out;
+    }
+    
+    .water .hex-content { background-color: #60a5fa; cursor: default; }
+    .beach .hex-content { background-color: #fde68a; } /* Sandy yellow */
+    .jungle .hex-content { background-color: #4ade80; } /* Lush green */
+    .mountain .hex-content { background-color: #9ca3af; } /* Rocky gray */
+    .plains .hex-content { background-color: #bef264; } /* Grassy light green */
+
+    .board-space.valid-move .hex-content {
+        background-color: #a7f3d0;
+        box-shadow: 0 0 20px #a7f3d0;
+    }
+
+    .board-space.fog .hex-content {
+        background-color: #4b5563; /* Dark gray for fog */
+    }
+     .board-space.fog .game-board-space-content,
+     .board-space.fog .game-board-space-name {
+        display: none;
+    }
+    
+    .game-board-space-content { font-size: 2.2vmin; }
+    .player-piece[draggable="true"] { cursor: grab; }
+    .player-piece[draggable="true"]:active { cursor: grabbing; }
+
+    .modal-hidden { opacity: 0; visibility: hidden; transform: scale(0.95); transition: all 0.2s ease-in-out; }
+    .modal-visible { opacity: 1; visibility: visible; transform: scale(1); transition: all 0.2s ease-in-out; }
+
+    .dragging { opacity: 0.5; }
+    .drag-over .hex-content {
+        border: 4px dashed #3b82f6;
+        background-color: #dbeafe !important;
+        transform: scale(1.05);
+    }
+    .game-board-space-name {
+      font-size: 1.4vmin;
+      font-weight: bold;
+      color: #1e3a8a;
+    }
+    .piece-slot {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      top: 0;
+      left: 0;
+    }
+    .player-piece {
+      width: 25%;
+      height: 25%;
+      border-radius: 50%;
+      position: absolute;
+      z-index: 10;
+      border: 2px solid white;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+      transition: all 0.3s ease-in-out;
+    }
+    #chat-log {
+        scroll-behavior: smooth;
+    }
+    .chat-bubble-gm {
+        background-color: #e0e7ff;
+        border-bottom-left-radius: 0;
+    }
+    .chat-bubble-user {
+        background-color: #d1fae5;
+        border-bottom-right-radius: 0;
+        align-self: flex-end;
+    }
+    .chat-bubble-system {
+        background-color: #f3f4f6;
+        color: #6b7280;
+        font-style: italic;
+        text-align: center;
+    }
+    .chat-bubble-puzzle {
+        background-color: #fffbeb;
+        border: 2px solid #f59e0b;
+        color: #92400e;
+        font-weight: bold;
+        text-align: center;
+        border-radius: 0.75rem;
+        align-self: center;
+        width: 90%;
+    }
+    /* Custom Scrollbar for Chat */
+    #chat-log::-webkit-scrollbar {
+        width: 8px;
+    }
+    #chat-log::-webkit-scrollbar-track {
+        background: #f1f5f9;
+        border-radius: 10px;
+    }
+    #chat-log::-webkit-scrollbar-thumb {
+        background: #94a3b8;
+        border-radius: 10px;
+    }
+    #chat-log::-webkit-scrollbar-thumb:hover {
+        background: #64748b;
+    }
+    
+    /* GM Panel Expansion Styles */
+    #gm-panel {
+        transition: all 0.3s ease-in-out;
+    }
+    #gm-panel.gm-expanded {
+        position: fixed;
+        top: 2rem;
+        left: 2rem;
+        right: 2rem;
+        bottom: 2rem;
+        width: auto;
+        height: auto;
+        z-index: 40; /* Below modal (z-50) but above board */
+        border: 2px solid #4f46e5;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    }
+    /* Loading Spinner for Voice */
+    .voice-loading {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border: 2px solid rgba(79, 70, 229, 0.3);
+        border-radius: 50%;
+        border-top-color: #4f46e5;
+        animation: spin 1s ease-in-out infinite;
+        margin-left: 5px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    
+    /* Status indicator for prefetch */
+    #prefetch-status {
+        font-size: 0.7rem;
+        color: #9ca3af;
+        position: fixed;
+        bottom: 0.5rem;
+        right: 0.5rem;
+        pointer-events: none;
+    }
+    
+    /* Mobile Responsive Styles */
+    @media (max-width: 768px) {
+        #game-page {
+            padding: 0.5rem !important;
+        }
+        #game-board-container {
+            width: 100% !important;
+            padding: 0.5rem;
+        }
+        #game-page > div.flex {
+            flex-direction: column !important;
+        }
+        #game-page > div.flex > div.w-1\/3 {
+            width: 100% !important;
+        }
+        .game-board-wrapper {
+            padding-bottom: 70% !important;
+        }
+        header.flex {
+            flex-direction: column !important;
+            gap: 1rem !important;
+        }
+        header .flex-wrap {
+            width: 100%;
+            justify-content: center;
+        }
+        button {
+            min-height: 44px;
+            min-width: 44px;
+            padding: 0.75rem 1rem !important;
+        }
+        #chat-input, #send-chat-btn {
+            min-height: 44px;
+        }
+        .game-board-space-content {
+            font-size: 2.5vmin !important;
+        }
+        .game-board-space-name {
+            font-size: 1.6vmin !important;
+        }
+    }
+    
+    @media (max-width: 480px) {
+        h1 {
+            font-size: 2rem !important;
+        }
+        .game-board-wrapper {
+            padding-bottom: 80% !important;
+        }
+        #gm-panel {
+            max-height: 40vh;
+        }
+    }
+
+  </style>
+</head>
+<body class="text-gray-800">
+
+  <!-- SVG filter definition for the hexagon outline -->
+  <svg width="0" height="0" style="position:absolute; z-index: -1;">
+    <defs>
+      <filter id="hex-outline">
+        <feMorphology in="SourceAlpha" result="DILATED" operator="dilate" radius="2"></feMorphology>
+        <feFlood flood-color="#022c43" result="FLOOD"></feFlood>
+        <feComposite in="FLOOD" in2="DILATED" operator="in" result="OUTLINE"></feComposite>
+        <feMerge>
+          <feMergeNode in="OUTLINE" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+    </defs>
+  </svg>
+
+  <div id="admin-page" class="max-w-4xl mx-auto p-4 md:p-8">
+    <header class="text-center mb-6">
+        <h1 class="text-4xl md:text-6xl font-fredoka text-blue-600">Island Explorer</h1>
+        <p class="text-lg text-gray-600">A Cooperative Survival Adventure</p>
+    </header>
+    
+    <div class="grid md:grid-cols-2 gap-6 mb-6">
+        <div class="bg-white p-6 rounded-xl shadow-lg">
+            <h2 class="text-2xl font-bold mb-4">Survivor Team</h2>
+            <div class="mb-4">
+                <label for="player-count" class="block text-lg font-medium text-gray-700">Number of Players:</label>
+                <select id="player-count" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md">
+                <option>2</option>
+                <option>3</option>
+                <option>4</option>
+                </select>
+            </div>
+            <div id="player-settings" class="mt-6 space-y-4"></div>
+            
+            <!-- Game Settings Section in Setup -->
+            <div class="mt-6 pt-4 border-t border-gray-200">
+                <h3 class="font-bold text-lg mb-2 text-gray-700">Game Settings</h3>
+                <div class="flex items-center gap-2 mb-4">
+                    <input id="voice-mode-setup" type="checkbox" class="h-5 w-5 rounded text-indigo-600 focus:ring-indigo-500 border-gray-300">
+                    <label for="voice-mode-setup" class="font-medium text-gray-700 cursor-pointer">Enable GM Voice</label>
+                </div>
+                <div class="mb-2">
+                    <label for="api-key-input" class="block text-sm font-medium text-gray-700 mb-1">Gemini API Key (Optional)</label>
+                    <input type="password" id="api-key-input" class="w-full p-2 border border-gray-300 rounded-lg text-sm" placeholder="Enter API key for puzzle generation">
+                    <p class="text-xs text-gray-500 mt-1">Required for puzzle generation. Get one at <a href="https://makersuite.google.com/app/apikey" target="_blank" class="text-blue-600 underline">Google AI Studio</a></p>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-white p-6 rounded-xl shadow-lg flex flex-col">
+            <h2 class="text-2xl font-bold mb-2">Custom Learning Content <span class="text-sm font-normal text-gray-500">(Optional)</span></h2>
+            <p class="text-sm text-gray-600 mb-3">Upload a word list or sentence list. The Game Master will use these for the puzzles!</p>
+            
+            <div class="flex-grow flex flex-col gap-2">
+                <textarea id="story-context-input" class="flex-grow w-full p-3 border border-gray-300 rounded-lg text-sm font-mono" placeholder="Examples:&#10;1. apple, banana, cherry&#10;2. The cat sits on the mat.&#10;3. He went to the store."></textarea>
+                <div class="flex items-center gap-2">
+                     <label class="block text-sm font-medium text-gray-700">Or upload .txt file:</label>
+                     <input type="file" id="story-file-input" accept=".txt" class="text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"/>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="text-center mt-8">
+        <button id="how-to-btn-admin" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3 px-6 rounded-lg shadow-md mb-4">How to Play</button>
+        <button id="start-game-btn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-4 px-8 rounded-lg shadow-md text-2xl">Start Adventure</button>
+    </div>
+  </div>
+
+  <div id="game-page" class="hidden flex flex-col h-full p-4 md:p-8">
+    <header class="flex justify-between items-center mb-6">
+        <div class="text-left">
+            <h1 class="text-4xl md:text-6xl font-fredoka text-blue-600">Island Explorer</h1>
+            <p id="turn-indicator" class="text-xl font-bold p-2 rounded-lg mt-2"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-4">
+             <div class="flex items-center gap-2 bg-white p-2 rounded-lg shadow-sm">
+                 <input id="voice-mode" type="checkbox" class="h-5 w-5 rounded text-indigo-600 focus:ring-indigo-500 border-gray-300" />
+                 <label for="voice-mode" class="font-medium text-gray-700 flex items-center">GM Voice <span id="voice-status"></span></label>
+            </div>
+            <button id="restart-btn" class="bg-red-400 hover:bg-red-500 text-white font-bold py-3 px-6 rounded-lg shadow-md transition-colors">Restart</button>
+            <button id="how-to-btn-game" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3 px-6 rounded-lg shadow-md">How to Play</button>
+            <button id="next-turn-btn" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-4 px-8 rounded-lg shadow-md text-xl">End Turn</button>
+        </div>
+    </header>
+
+    <div class="flex flex-grow gap-6 overflow-hidden">
+        <div id="game-board-container" class="w-2/3">
+            <div class="game-board-wrapper">
+                <div class="game-board"></div>
+            </div>
+        </div>
+        <div class="w-1/3 flex flex-col gap-6">
+            <div id="gm-panel" class="bg-white p-4 rounded-xl shadow-lg flex flex-col flex-grow min-h-0 relative">
+                 <div class="flex justify-between items-center mb-2">
+                     <h2 class="text-2xl font-bold font-fredoka text-indigo-600">Game Master</h2>
+                     <button id="toggle-gm-btn" class="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-indigo-600 transition-colors" title="Expand/Collapse Chat">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                        </svg>
+                     </button>
+                 </div>
+                 <div id="chat-log" class="flex-grow overflow-y-auto p-2 space-y-4 mb-4 flex flex-col text-base md:text-lg"></div>
+                 <div id="gm-thinking" class="hidden text-center text-gray-500 italic p-2">GM is thinking...</div>
+                 <div class="flex gap-2">
+                     <input type="text" id="chat-input" class="flex-grow p-2 border border-gray-300 rounded-lg" placeholder="Type your action...">
+                     <button id="send-chat-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg">Send</button>
+                 </div>
+            </div>
+             <div class="bg-white p-4 rounded-xl shadow-lg">
+                <h2 class="text-xl font-bold mb-2">Team Inventory</h2>
+                <ul id="inventory-list" class="list-disc list-inside text-gray-700"></ul>
+            </div>
+            <div class="bg-white p-4 rounded-xl shadow-lg">
+                <h2 class="text-xl font-bold mb-2">Goal: Build a Raft!</h2>
+                <ul id="raft-progress-list" class="space-y-1"></ul>
+            </div>
+        </div>
+    </div>
+    <div id="prefetch-status"></div>
+  </div>
+
+  <!-- ... How To Modal ... -->
+  <div id="how-to-modal" class="modal-hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl shadow-2xl p-8 max-w-2xl w-full transform">
+            <h2 class="text-3xl font-bold mb-4 font-fredoka text-indigo-600 text-center">How to Play: Island Explorer</h2>
+            <div class="text-left max-h-[60vh] overflow-y-auto space-y-4 pr-2">
+                <!-- Content same as before -->
+                <div>
+                    <h3 class="font-bold text-lg text-indigo-800">The Goal</h3>
+                    <p>Work together as a team to survive and escape the island! Your objective is to find all the necessary items to build a raft.</p>
+                </div>
+                <div>
+                    <h3 class="font-bold text-lg text-indigo-800">Fog of War</h3>
+                    <p>The island is mysterious and unknown. You can only see your current location and the spaces next to it. Explore to reveal more of the map!</p>
+                </div>
+                 <div>
+                    <h3 class="font-bold text-lg text-indigo-800">AI Game Master</h3>
+                    <p>The AI Game Master (GM) will guide your adventure in the chat panel. When you move to a new location, the GM will describe the scene and present you with challenges. Type your team's actions into the chat box to respond.</p>
+                </div>
+                <div>
+                    <h3 class="font-bold text-lg text-indigo-800">Language Puzzles</h3>
+                    <p>Some locations contain pages from a lost journal. When you find a page, the GM will give you a language puzzle. Solving the puzzle will help you find the materials you need to build your raft!</p>
+                </div>
+                <div>
+                    <h3 class="font-bold text-lg text-indigo-800">Gameplay Flow</h3>
+                    <p>On a player's turn, they are the "leader" and make the decision for the group.</p>
+                     <ul class="list-disc list-inside ml-4 mt-2 space-y-1">
+                        <li><strong>Move:</strong> Drag your player piece to a highlighted green tile to move the team. On mobile, you can also tap a green tile to move.</li>
+                        <li><strong>Interact with the GM:</strong> The AI GM will describe the new location in the chat. Discuss with your team and type your response to the GM.</li>
+                        <li><strong>Discover:</strong> Your actions might lead you to find items, which will be added to the team inventory.</li>
+                        <li><strong>End Turn:</strong> After your interaction with the GM is complete for the turn, click the "End Turn" button to pass control to the next player.</li>
+                    </ul>
+                </div>
+            </div>
+            <div class="text-center mt-6">
+                <button id="close-how-to-btn" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-3 px-8 rounded-lg shadow-md">Let's Go!</button>
+            </div>
+        </div>
+    </div>
+
+  <!-- Custom Restart Confirmation Modal -->
+  <div id="restart-modal" class="modal-hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full transform text-center">
+            <h2 class="text-2xl font-bold mb-4 font-fredoka text-red-600">Restart Adventure?</h2>
+            <p class="text-gray-700 mb-6">Are you sure you want to restart? All current progress and items will be lost.</p>
+            <div class="flex justify-center gap-4">
+                <button id="cancel-restart-btn" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 px-6 rounded-lg shadow-md">Cancel</button>
+                <button id="confirm-restart-btn" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-6 rounded-lg shadow-md">Restart</button>
+            </div>
+        </div>
+    </div>
+
+
+  <script>
+    const adminPage = document.getElementById('admin-page');
+    const gamePage = document.getElementById('game-page');
+    const playerCountSelect = document.getElementById('player-count');
+    const playerSettingsDiv = document.getElementById('player-settings');
+    const startGameBtn = document.getElementById('start-game-btn');
+    const board = document.querySelector('.game-board');
+    const turnIndicator = document.getElementById('turn-indicator');
+    const inventoryList = document.getElementById('inventory-list');
+    const raftProgressList = document.getElementById('raft-progress-list');
+    const nextTurnBtn = document.getElementById('next-turn-btn');
+    const howToBtnAdmin = document.getElementById('how-to-btn-admin');
+    const howToBtnGame = document.getElementById('how-to-btn-game');
+    const restartBtn = document.getElementById('restart-btn');
+    const howToModal = document.getElementById('how-to-modal');
+    const closeHowToBtn = document.getElementById('close-how-to-btn');
+    
+    const restartModal = document.getElementById('restart-modal');
+    const confirmRestartBtn = document.getElementById('confirm-restart-btn');
+    const cancelRestartBtn = document.getElementById('cancel-restart-btn');
+
+    const voiceModeCheckbox = document.getElementById('voice-mode');
+    const voiceStatus = document.getElementById('voice-status');
+    const chatLog = document.getElementById('chat-log');
+    const chatInput = document.getElementById('chat-input');
+    const sendChatBtn = document.getElementById('send-chat-btn');
+    const gmThinking = document.getElementById('gm-thinking');
+    const gmPanel = document.getElementById('gm-panel');
+    const toggleGmBtn = document.getElementById('toggle-gm-btn');
+    const storyContextInput = document.getElementById('story-context-input');
+    const storyFileInput = document.getElementById('story-file-input');
+
+    // --- GAME STATE ---
+    let teamPosition = ''; 
+    let teamInventory = [];
+    let currentPlayer = 0;
+    let moveMadeThisTurn = false;
+    let gameActive = true;
+    let locationByCoords = new Map();
+    let chatHistory = [];
+    let revealedTiles = new Set();
+    let clearedObstacles = new Set(); 
+    let pendingTargetLocationId = null; 
+    let activeSystemPrompt = ""; 
+    
+    // NEW: Puzzle State Tracking
+    let currentPuzzleState = null; // { type: 'item'|'obstacle', targetId: string, data: object, solution: string }
+
+    // AUDIO STATE
+    let currentAudio = null; 
+    let currentPlayingBubble = null; // Track the active DOM element
+    
+    
+    // PRESET INTRO SCRIPT
+    const INTRO_SCRIPT = "You've crash landed on a tropical island and need to find a way to get home. To get off the island, you'll need to build a raft. You'll need to search the island, solve English puzzles, and collect raft pieces. Look at the map and decide where you want to go with your team.";
+
+    // PROMPT FOR PUZZLES ONLY (Narrative is now hardcoded)
+    const baseSystemPrompt = "You are the Game Master for an English learning adventure game. \n\nYOUR ROLE: Create educational English puzzles.\n\nRULES:\n1. USE ONLY ENGLISH. No Korean.\n2. Keep puzzles simple for elementary students.\n3. Do NOT write descriptions of the location (that is handled separately). Only write the puzzle.\n\nOUTPUT FORMAT:\nIf triggered by 'HIDDEN ITEM', 'OBSTACLE', or 'CHALLENGE', respond ONLY with:\n'[PUZZLE] <Your simple puzzle here>'\n\nIf triggered by 'JUDGE', determine if the User Answer is correct based on the Puzzle Context.\n- If CORRECT, start with 'CORRECT'. Then write a short congratulatory sentence.\n- If INCORRECT, start with 'INCORRECT'. Then give a helpful hint.";
+
+    // --- TILE DATA POOL WITH FIXED DESCRIPTIONS ---
+    const tilePool = {
+        beach: [
+            { 
+                name: 'Crash Site', 
+                graphic: '🏖️', 
+                item: 'Sail Cloth', 
+                description: "This is the Crash Site. Pieces of your broken ship are scattered across the sand. It looks like a good place to find supplies.",
+                audio: '' 
+            },
+            { 
+                name: 'Turtle Beach', 
+                graphic: '🐢', 
+                item: 'Compass', 
+                description: "You have arrived at Turtle Beach. You see a trail of turtle tracks leading from the water into the dunes.",
+                audio: '' 
+            },
+            { name: 'Quicksand Pit', graphic: '🏜️', obstacle: 'Quicksand', description: "Watch out! This is a Quicksand Pit. The sand here looks different. It's wet and shifting under your feet.", audio: '' },
+            { name: 'Sandy Beach', graphic: '🐚', challenge: 'Hungry Crabs', description: "This is a quiet Sandy Beach, but watch your toes! Dozens of crabs are scuttling across the sand.", audio: '' },
+            { name: 'Calm Beach', graphic: '🏝️', challenge: 'Tangled Seaweed', description: "A Calm Beach. The sand is soft, but sticky seaweed washes up on shore, wrapping around your legs.", audio: '' },
+            { name: 'Rocky Shore', graphic: '🪨', challenge: 'Slippery Rocks', description: "The Rocky Shore. Sharp, wet rocks stick out of the water here. It is very difficult to balance.", audio: '' },
+            { name: 'Palm Grove', graphic: '🌴', challenge: 'Falling Coconuts', description: "You are in a Palm Grove. The trees sway in the wind, but be careful—heavy coconuts are falling from above!", audio: '' }
+        ],
+        mountain: [
+            { name: 'Cliffs', graphic: '🧗', item: 'Rope', description: "You stand at the base of steep Cliffs. Seabirds circle and call out from nests high on the cliff face.", audio: '' },
+            { name: 'Cave', graphic: '🦇', item: 'Hammer', description: "A dark Cave. The air is cold and damp. Strange symbols are carved into the back wall.", audio: '' },
+            { name: 'Rockslide', graphic: '🧱', obstacle: 'Giant Boulder', description: "A dangerous Rockslide! A massive pile of rocks blocks the path forward. Be careful.", audio: '' },
+            { name: 'Volcano', graphic: '🌋', challenge: 'Lava Flow', description: "You are near the Volcano. A small stream of hot lava flows across the path. The ground is very warm.", audio: '' },
+            { name: 'Foothills', graphic: '⛰️', challenge: 'Steep Slope', description: "The Foothills. The path is incredibly steep and covered in loose gravel. It's hard to keep your footing.", audio: '' },
+            { name: 'High Peak', graphic: '🦅', challenge: 'Strong Wind', description: "The High Peak. You can see the whole island, but the wind is so strong it nearly blows you over!", audio: '' }
+        ],
+        jungle: [
+            { name: 'Pine Forest', graphic: '🌲', item: 'Large Logs', description: "A dense Pine Forest. Tall pine trees block out the sun, making the forest cool and dark.", audio: '' },
+            { name: 'West Jungle', graphic: '🌳', item: 'Vines', description: "The West Jungle. A family of monkeys chatters in the trees high above you.", audio: '' },
+            { name: 'Thorny Thicket', graphic: '🌵', obstacle: 'Thick Thorns', description: "A Thorny Thicket. The vines and bushes here are covered in sharp thorns. You can't pass easily.", audio: '' },
+            { name: 'Deep Jungle', graphic: '🌴', challenge: 'Mosquito Swarm', description: "The Deep Jungle. It's dark and humid. Suddenly, a giant swarm of buzzing mosquitoes surrounds you!", audio: '' },
+            { name: 'East Jungle', graphic: '🌿', challenge: 'Wild Jaguar', description: "The East Jungle. You hear a low growl. A wild jaguar is watching you from the bushes.", audio: '' },
+            { name: 'Swamp', graphic: '🐊', challenge: 'Crocodile', description: "A muddy Swamp. A large crocodile is sleeping on the path ahead. Its eyes open as you approach.", audio: '' },
+            { name: 'Bamboo Grove', graphic: '🎍', challenge: 'Confusing Maze', description: "A Bamboo Grove. The tall stalks all look the same. It is very easy to get lost in here.", audio: '' }
+        ],
+        plains: [
+            { name: 'Waterfall', graphic: '💧', item: 'Fresh Water', description: "A beautiful Waterfall. It crashes into a clear, sparkling pool of water.", audio: '' },
+            { name: 'Shipwreck', graphic: '⚓', item: 'Food Supply', description: "An ancient Shipwreck. At night, a mysterious light sometimes flashes from inside the captain's cabin.", audio: '' },
+            { name: 'Raging River', graphic: '🌊', obstacle: 'Fast River', description: "A Raging River. A fast, wide river cuts through the plains. It looks dangerous to cross.", audio: '' },
+            { name: 'Grassy Plains', graphic: '🌾', challenge: 'Tall Grass', description: "Wide Grassy Plains. The grass is taller than you! You hear something slithering near your feet.", audio: '' },
+            { name: 'Cove', graphic: '🐠', challenge: 'High Tide', description: "A hidden Cove. The tide is coming in fast, threatening to trap you against the rocks.", audio: '' },
+            { name: 'Flower Field', graphic: '🌻', challenge: 'Sleepy Pollen', description: "A massive Flower Field. The scent is sweet, but the pollen is making everyone very, very sleepy.", audio: '' }
+        ],
+    };
+    
+    const raftRequirements = ['Large Logs', 'Vines', 'Sail Cloth', 'Rope', 'Compass', 'Fresh Water', 'Hammer', 'Food Supply'];
+    
+    let gameConfig = {
+        playerCount: 2,
+        players: [
+            { name: 'Player 1', color: '#3b82f6' },
+            { name: 'Player 2', color: '#ef4444' },
+            { name: 'Player 3', color: '#10b981' },
+            { name: 'Player 4', color: '#f59e0b' }
+        ],
+        gameData: [],
+        apiKey: '' // Store API key for puzzle generation
+    };
+
+    // --- MAP GENERATION ---
+    function getNeighborCoords(r, c) {
+        return [ { r, c: c - 1 }, { r, c: c + 1 }, ...(r % 2 === 1 ? [{ r: r - 1, c: c }, { r: r - 1, c: c + 1 }, { r: r + 1, c: c }, { r: r + 1, c: c + 1 }] : [{ r: r - 1, c: c - 1 }, { r: r - 1, c: c }, { r: r + 1, c: c - 1 }, { r: r + 1, c: c }]) ];
+    }
+    
+    function getDirectionLabel(r1, c1, r2, c2) {
+        const isEvenRow = r1 % 2 === 0;
+        const dr = r2 - r1;
+        const dc = c2 - c1;
+        if (dr === 0 && dc === 1) return 'East';
+        if (dr === 0 && dc === -1) return 'West';
+        if (dr === -1) { if (isEvenRow) { if (dc === -1) return 'North-West'; if (dc === 0) return 'North-East'; } else { if (dc === 0) return 'North-West'; if (dc === 1) return 'North-East'; } }
+        if (dr === 1) { if (isEvenRow) { if (dc === -1) return 'South-West'; if (dc === 0) return 'South-East'; } else { if (dc === 0) return 'South-West'; if (dc === 1) return 'South-East'; } }
+        return 'nearby';
+    }
+    
+    function generateRandomMap(gridShape) {
+        let availableTiles = JSON.parse(JSON.stringify(tilePool));
+        const allPossibleCoords = new Map(gridShape.map(pos => [`${pos.r}-${pos.c}`, { ...pos }]));
+        const MAX_ISLAND_SIZE = 16;
+        const totalPossibleSlots = gridShape.length;
+        const targetSize = Math.min(MAX_ISLAND_SIZE, totalPossibleSlots);
+        let mandatoryTiles = [];
+        let optionalTiles = [];
+        Object.keys(availableTiles).forEach(type => { availableTiles[type].forEach(t => { const tile = {type, ...t}; if (tile.item) { mandatoryTiles.push(tile); } else { optionalTiles.push(tile); } }); });
+        const shuffle = (array) => array.sort(() => Math.random() - 0.5);
+        let deck = [...mandatoryTiles]; 
+        shuffle(optionalTiles);
+        while (deck.length < targetSize && optionalTiles.length > 0) { deck.push(optionalTiles.pop()); }
+        shuffle(deck);
+        let generatedData = [];
+        let islandCoords = new Map();
+        let frontier = new Set();
+        const startR = 2, startC = 2;
+        const startKey = `${startR}-${startC}`;
+        islandCoords.set(startKey, { r: startR, c: startC });
+        getNeighborCoords(startR, startC).forEach(n => { if (allPossibleCoords.has(`${n.r}-${n.c}`)) frontier.add(`${n.r}-${n.c}`); });
+        while (islandCoords.size < targetSize && frontier.size > 0) {
+            const frontierArray = Array.from(frontier);
+            const nextCoordKey = frontierArray[Math.floor(Math.random() * frontierArray.length)];
+            const [r, c] = nextCoordKey.split('-').map(Number);
+            islandCoords.set(nextCoordKey, { r, c });
+            frontier.delete(nextCoordKey);
+            getNeighborCoords(r, c).forEach(n => { const nKey = `${n.r}-${n.c}`; if (allPossibleCoords.has(nKey) && !islandCoords.has(nKey)) { frontier.add(nKey); } });
+        }
+        let perimeterCoords = [];
+        let inlandCoords = [];
+        islandCoords.forEach(pos => { const neighbors = getNeighborCoords(pos.r, pos.c); const landNeighborCount = neighbors.filter(n => islandCoords.has(`${n.r}-${n.c}`)).length; if (landNeighborCount < 6) { perimeterCoords.push(pos); } else { inlandCoords.push(pos); } });
+        shuffle(perimeterCoords);
+        shuffle(inlandCoords);
+        const assignTile = (type, tileData) => {
+            let pos;
+            if (['beach', 'mountain'].includes(type) && perimeterCoords.length > 0) { pos = perimeterCoords.pop(); } else if (inlandCoords.length > 0) { pos = inlandCoords.pop(); } else if (perimeterCoords.length > 0) { pos = perimeterCoords.pop(); } else { return; }
+            generatedData.push({ ...tileData, id: `${type}${generatedData.length}`, type, pos });
+        };
+        deck.forEach(tile => { assignTile(tile.type, tile); });
+        const startingBeach = generatedData.find(t => t.type === 'beach') || generatedData[0];
+        teamPosition = startingBeach.id;
+        return generatedData;
+    }
+
+    // --- AUDIO UTILITIES ---
+    // Audio file mapping: Maps location descriptions to hardcoded audio file paths
+    // File naming pattern: {type}_{location_name_lowercase_with_underscores}.wav
+    const AUDIO_FILES = {
+        // Intro
+        [INTRO_SCRIPT]: 'island_explorer_voiceovers/intro_game_start.wav',
+        // Beach locations
+        "This is the Crash Site. Pieces of your broken ship are scattered across the sand. It looks like a good place to find supplies.": 'island_explorer_voiceovers/beach_crash_site.wav',
+        "You have arrived at Turtle Beach. You see a trail of turtle tracks leading from the water into the dunes.": 'island_explorer_voiceovers/beach_turtle_beach.wav',
+        "Watch out! This is a Quicksand Pit. The sand here looks different. It's wet and shifting under your feet.": 'island_explorer_voiceovers/beach_quicksand_pit.wav',
+        "A Calm Beach. The sand is soft, but sticky seaweed washes up on shore, wrapping around your legs.": 'island_explorer_voiceovers/beach_calm_beach.wav',
+        // Plains locations
+        "A beautiful Waterfall. It crashes into a clear, sparkling pool of water.": 'island_explorer_voiceovers/plains_waterfall.wav',
+        "An ancient Shipwreck. At night, a mysterious light sometimes flashes from inside the captain's cabin.": 'island_explorer_voiceovers/plains_shipwreck.wav',
+        "A Raging River. A fast, wide river cuts through the plains. It looks dangerous to cross.": 'island_explorer_voiceovers/plains_raging_river.wav',
+        "Wide Grassy Plains. The grass is taller than you! You hear something slithering near your feet.": 'island_explorer_voiceovers/plains_grassy_plains.wav',
+        "A hidden Cove. The tide is coming in fast, threatening to trap you against the rocks.": 'island_explorer_voiceovers/plains_cove.wav',
+        "A massive Flower Field. The scent is sweet, but the pollen is making everyone very, very sleepy.": 'island_explorer_voiceovers/plains_flower_field.wav'
+    };
+    
+    // FORCE STOP Helper
+    function stopAudio() {
+        if (currentAudio) {
+            currentAudio.pause();
+            currentAudio.currentTime = 0;
+            currentAudio = null;
+        }
+        
+        // Visual Cleanup
+        const statusSpan = document.getElementById('voice-status');
+        if(statusSpan) statusSpan.innerHTML = '';
+        
+        if (currentPlayingBubble) {
+            // Remove active styles
+            currentPlayingBubble.classList.remove('ring-2', 'ring-indigo-400', 'bg-indigo-50');
+            currentPlayingBubble = null;
+        }
+    }
+
+    // Helper to find hardcoded audio file for a given text block
+    function getAudioSrcForText(text) {
+        return AUDIO_FILES[text] || null;
+    }
+
+    // Main entry point for audio playback (renamed from callGeminiTTS)
+    function playAudio(fullText, bubbleElement) {
+        // Stop any existing audio first
+        stopAudio(); 
+        
+        // Set new active bubble
+        currentPlayingBubble = bubbleElement;
+        if (currentPlayingBubble) {
+            currentPlayingBubble.classList.add('ring-2', 'ring-indigo-400', 'bg-indigo-50');
+        }
+        
+        // Check for hardcoded audio file
+        const audioSrc = getAudioSrcForText(fullText);
+        if (audioSrc) {
+            currentAudio = new Audio(audioSrc);
+            currentAudio.onended = () => stopAudio();
+            currentAudio.onerror = (e) => {
+                console.warn("Audio file not found:", audioSrc, e);
+                stopAudio();
+            };
+            currentAudio.play().catch(e => {
+                console.warn("Autoplay prevented", e);
+                stopAudio();
+            });
+        } else {
+            console.log("No audio file found for:", fullText.substring(0, 50) + "...");
+        }
+    }
+
+    // --- PREFETCH LOGIC (Audio Files) ---
+    // Prefetch audio files for adjacent tiles to improve performance
+    async function prefetchNextMoves() {
+        if (!gameActive) return;
+        const adjacentIds = getAdjacentLocations(teamPosition);
+        for (const targetId of adjacentIds) {
+            if (!gameActive) return;
+            const location = gameConfig.gameData.find(loc => loc.id === targetId);
+            if(location && location.description) {
+                const audioSrc = getAudioSrcForText(location.description);
+                if (audioSrc) {
+                    // Prefetch audio file (browser will cache it)
+                    const audio = new Audio(audioSrc);
+                    audio.preload = 'auto';
+                }
+            }
+        }
+    }
+
+    // --- MAIN LOGIC: HYBRID STATIC/DYNAMIC ---
+    async function handleLocationAction(locationId) {
+        // Force stop old audio first thing when moving
+        stopAudio();
+        
+        const location = gameConfig.gameData.find(loc => loc.id === locationId);
+        if(!location) return;
+        const player = gameConfig.players[currentPlayer];
+
+        // 1. Immediate Static Narrative
+        const narrative = location.description;
+        
+        // 2. Display Narrative (No Auto Play)
+        appendChatMessage(narrative, 'GM');
+        
+        // 3. Trigger Puzzle (if needed)
+        checkAndTriggerPuzzle(location, player);
+        
+        // Prefetch neighbors for next turn
+        if (gameActive) setTimeout(prefetchNextMoves, 1000);
+    }
+
+    async function checkAndTriggerPuzzle(location, player) {
+        // Only generate puzzle if there is an item/obstacle/challenge AND strictly needed
+        let puzzleNeeded = false;
+        let triggerType = "";
+        let stateType = "";
+        
+        // Priority 1: Hidden Items (Reward)
+        if (location.item && !teamInventory.includes(location.item)) {
+            puzzleNeeded = true;
+            triggerType = `HIDDEN ITEM ('${location.item}')`;
+            stateType = 'item';
+        } 
+        // Priority 2: Obstacles (Blocker - handled in Drop usually, but checking here for consistency)
+        else if (location.obstacle && !clearedObstacles.has(location.id)) {
+            puzzleNeeded = true;
+            triggerType = `OBSTACLE ('${location.obstacle}')`;
+            stateType = 'obstacle';
+        }
+        // Priority 3: Terrain Challenges (Survival) - NEW
+        else if (location.challenge && !clearedObstacles.has(location.id)) {
+            puzzleNeeded = true;
+            triggerType = `CHALLENGE ('${location.challenge}')`;
+            stateType = 'challenge';
+        }
+        
+        if (puzzleNeeded) {
+             gmThinking.classList.remove('hidden');
+             const prompt = `TRIGGER: ${triggerType}. Location: ${location.name}. Description: "${location.description}". Create a puzzle for elementary students to overcome this.`;
+             const puzzleText = await generateGMPuzzle(prompt);
+             
+             if (gameActive && puzzleText) {
+                 gmThinking.classList.add('hidden');
+                 
+                 // 1. Show Puzzle (Text Only)
+                 const cleanPuzzle = puzzleText.replace('[PUZZLE]', '').trim();
+                 appendChatMessage(cleanPuzzle, 'Puzzle');
+                 
+                 // 2. Enter Puzzle Mode (Wait for user input)
+                 currentPuzzleState = {
+                     type: stateType,
+                     targetId: location.id,
+                     data: location,
+                     puzzleText: cleanPuzzle
+                 };
+             }
+        }
+    }
+
+    async function evaluatePuzzleAnswer(userAnswer) {
+        if (!currentPuzzleState) return;
+
+        gmThinking.classList.remove('hidden');
+        
+        const prompt = `TRIGGER: JUDGE. \nPuzzle: "${currentPuzzleState.puzzleText}"\nUser Answer: "${userAnswer}"\nIs this correct?`;
+        
+        // Reuse generate function but with different context
+        const responseText = await generateGMPuzzle(prompt);
+        gmThinking.classList.add('hidden');
+
+        if (!responseText) return;
+
+        const isCorrect = responseText.toUpperCase().startsWith("CORRECT");
+        const feedback = responseText.replace(/^(CORRECT|INCORRECT)[:\s-]*/i, '').trim();
+
+        if (isCorrect) {
+            // Success!
+            appendChatMessage("✅ " + feedback, 'System'); // Visual cue
+            
+            if (currentPuzzleState.type === 'item') {
+                const item = currentPuzzleState.data.item;
+                if (!teamInventory.includes(item)) {
+                    teamInventory.push(item);
+                    appendChatMessage(`The team has acquired ${item}!`, 'System');
+                    updateInventoryUI();
+                    checkWinCondition();
+                }
+            } else if (currentPuzzleState.type === 'obstacle') {
+                clearedObstacles.add(currentPuzzleState.targetId);
+                appendChatMessage(`Obstacle Cleared! You can now move freely here.`, 'System');
+                if(pendingTargetLocationId === currentPuzzleState.targetId) {
+                    highlightValidMoves();
+                }
+            } else if (currentPuzzleState.type === 'challenge') {
+                // New Challenge Success Logic
+                clearedObstacles.add(currentPuzzleState.targetId); // Mark as "survived"
+                appendChatMessage(`Success! You survived the ${currentPuzzleState.data.challenge}.`, 'System');
+            }
+            
+            // Exit Puzzle Mode
+            currentPuzzleState = null;
+            
+        } else {
+            // Failure
+            appendChatMessage("❌ " + feedback, 'GM');
+            // Remain in puzzle mode
+        }
+    }
+
+    async function generateGMPuzzle(userPrompt) {
+        if (!gameConfig.apiKey || gameConfig.apiKey.trim() === '') {
+            appendChatMessage("⚠️ API key is required for puzzle generation. Please enter your Gemini API key in the game settings.", 'System');
+            return null;
+        }
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${gameConfig.apiKey}`;
+        const payload = { contents: [{ role: "user", parts: [{ text: userPrompt }] }], systemInstruction: { parts: [{ text: activeSystemPrompt || baseSystemPrompt }] } };
+        try {
+            const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.warn("Puzzle Gen API Error:", errorText);
+                appendChatMessage("⚠️ Puzzle generation failed. Please check your API key.", 'System');
+                return null;
+            }
+            const text = await response.text();
+            const result = JSON.parse(text);
+            return result.candidates?.[0]?.content?.parts?.[0]?.text;
+        } catch (e) { 
+            console.warn("Puzzle Gen Error:", e.message); 
+            appendChatMessage("⚠️ Puzzle generation error. Please check your API key and internet connection.", 'System');
+            return null; 
+        }
+    }
+    
+    function appendChatMessage(text, sender) {
+        if (!gameActive && sender !== 'GM') return;
+
+        const bubble = document.createElement('div');
+        // System messages get distinct style
+        const bubbleStyle = sender === 'System' ? 'bg-green-100 text-green-800 border border-green-200 text-center italic' : `chat-bubble-${sender.toLowerCase()}`;
+        bubble.className = `p-3 rounded-lg max-w-[85%] ${bubbleStyle} relative group transition-all`;
+        
+        const textSpan = document.createElement('span');
+        textSpan.textContent = text;
+        bubble.appendChild(textSpan);
+        
+        // Only add click-to-play for GM messages (Narrative only, not puzzles judgment)
+        if (sender === 'GM' && !text.startsWith('❌')) {
+            // Only show clickable UI if Voice is enabled in settings
+            if (voiceModeCheckbox.checked) {
+                bubble.classList.add('cursor-pointer', 'hover:brightness-95');
+                bubble.title = "Click to play/stop voice";
+                const icon = document.createElement('span');
+                icon.textContent = ' 🔊';
+                icon.className = 'text-xs opacity-50 ml-2 select-none inline-block';
+                bubble.appendChild(icon);
+                
+                bubble.onclick = () => {
+                    // Toggle Logic
+                    if (currentPlayingBubble === bubble) {
+                        stopAudio(); // Stop if currently playing this one
+                    } else {
+                        playAudio(text, bubble); // Start this one (stops others automatically)
+                    }
+                };
+            }
+        }
+        chatLog.appendChild(bubble);
+        chatLog.scrollTop = chatLog.scrollHeight;
+    }
+    
+    function handleSendChat() {
+        const text = chatInput.value.trim();
+        if (text) {
+            appendChatMessage(text, 'User');
+            chatInput.value = '';
+            
+            // Check if we are in puzzle mode
+            if (currentPuzzleState) {
+                evaluatePuzzleAnswer(text);
+            }
+        }
+    }
+
+    // --- SETUP AND GAME LOGIC ---
+    function renderPlayerEditor() {
+        playerSettingsDiv.innerHTML = '';
+        const count = parseInt(playerCountSelect.value, 10);
+        gameConfig.playerCount = count;
+        for(let i=0; i < count; i++) {
+            const player = gameConfig.players[i] || { name: `Player ${i+1}`, color: '#333' }; 
+            gameConfig.players[i] = player; 
+            const div = document.createElement('div');
+            div.className = 'flex items-center gap-4';
+            div.innerHTML = `<label class="font-medium text-gray-700 w-24">Player ${i + 1}:</label><input type="text" value="${player.name}" data-player-index="${i}" class="player-name-input flex-grow p-2 rounded border-gray-300" placeholder="Enter name"><input type="color" value="${player.color}" data-player-index="${i}" class="player-color-input h-10 w-10 p-1 rounded">`;
+            playerSettingsDiv.appendChild(div);
+        }
+        document.querySelectorAll('.player-name-input, .player-color-input').forEach(input => {
+            input.addEventListener('change', (e) => {
+                const index = e.target.dataset.playerIndex;
+                const prop = e.target.classList.contains('player-name-input') ? 'name' : 'color';
+                gameConfig.players[index][prop] = e.target.value;
+            });
+        });
+    }
+
+
+    function initializeGrid() {
+        board.innerHTML = '';
+        const gridShape = [ {r:0, c:1}, {r:0, c:2}, {r:0, c:3}, {r:0, c:4}, {r:1, c:0}, {r:1, c:1}, {r:1, c:2}, {r:1, c:3}, {r:1, c:4}, {r:1, c:5}, {r:2, c:0}, {r:2, c:1}, {r:2, c:2}, {r:2, c:3}, {r:2, c:4}, {r:2, c:5}, {r:3, c:0}, {r:3, c:1}, {r:3, c:2}, {r:3, c:3}, {r:3, c:4}, {r:3, c:5}, {r:4, c:1}, {r:4, c:2}, {r:4, c:3}, {r:4, c:4} ];
+        gameConfig.gameData = generateRandomMap(gridShape);
+        locationByCoords = new Map(gameConfig.gameData.map(loc => [`${loc.pos.r}-${loc.pos.c}`, loc.id]));
+        const HEX_WIDTH = 100, HEX_HEIGHT = HEX_WIDTH * (Math.sqrt(3) / 2);
+        const HORIZONTAL_SPACING = HEX_WIDTH, VERTICAL_SPACING = HEX_HEIGHT * 0.75;
+        const MAX_GRID_ROWS = 5, MAX_GRID_COLS = 7;
+        const boardWidthUnits = (MAX_GRID_COLS) * HORIZONTAL_SPACING;
+        const boardHeightUnits = (MAX_GRID_ROWS - 1) * VERTICAL_SPACING + HEX_HEIGHT;
+        const scaleX = 100 / boardWidthUnits, scaleY = 100 / boardHeightUnits;
+        const landLocationsMap = new Map(gameConfig.gameData.map(loc => [`${loc.pos.r}-${loc.pos.c}`, loc]));
+        gridShape.forEach(gridPos => {
+            const r = gridPos.r, c = gridPos.c;
+            const location = landLocationsMap.get(`${r}-${c}`);
+            const spaceEl = document.createElement('div');
+            spaceEl.className = 'board-space';
+            if (location) {
+                spaceEl.id = `space-${location.id}`;
+                spaceEl.dataset.id = location.id;
+                spaceEl.classList.add(location.type);
+                spaceEl.setAttribute('draggable', false); 
+            } else { spaceEl.classList.add('water'); }
+            const x = (c * HORIZONTAL_SPACING) + (r % 2 === 1 ? HORIZONTAL_SPACING / 2 : 0);
+            const y = r * VERTICAL_SPACING;
+            spaceEl.style.width = `${HEX_WIDTH * scaleX}%`;
+            spaceEl.style.height = `${HEX_HEIGHT * scaleY}%`;
+            spaceEl.style.left = `${x * scaleX}%`;
+            spaceEl.style.top = `${y * scaleY}%`;
+            const contentEl = document.createElement('div');
+            contentEl.className = 'hex-content';
+            if (location) { contentEl.innerHTML = `<span class="game-board-space-content">${location.graphic}</span><span class="game-board-space-name">${location.name}</span><div class="piece-slot"></div>`; }
+            spaceEl.appendChild(contentEl);
+            board.appendChild(spaceEl);
+        });
+        const piece = document.createElement('div');
+        piece.id = 'player-piece-1';
+        piece.className = 'player-piece';
+        piece.setAttribute('draggable', 'true');
+        board.appendChild(piece);
+        revealedTiles.clear();
+        revealTiles(teamPosition);
+        updateUI();
+    }
+    
+    function getAdjacentLocations(locationId) {
+        const currentLoc = gameConfig.gameData.find(loc => loc.id === locationId);
+        if (!currentLoc) return [];
+        return getNeighborCoords(currentLoc.pos.r, currentLoc.pos.c).map(coord => locationByCoords.get(`${coord.r}-${coord.c}`)).filter(id => id);
+    }
+    
+    function revealTiles(locationId) {
+        revealedTiles.add(locationId);
+        const adjacent = getAdjacentLocations(locationId);
+        adjacent.forEach(id => revealedTiles.add(id));
+        document.querySelectorAll('.board-space[data-id]').forEach(el => { if(revealedTiles.has(el.dataset.id)) { el.classList.remove('fog'); } else { el.classList.add('fog'); } });
+    }
+
+    function checkWinCondition() {
+        const hasAllItems = raftRequirements.every(item => teamInventory.includes(item));
+        if (hasAllItems) {
+            gameActive = false;
+            appendChatMessage("YOU'VE FOUND ALL THE RAFT PARTS! You build the raft and sail away to safety. Congratulations, you've escaped the island!", 'System');
+        }
+    }
+
+    function switchPlayer() {
+        if (!gameActive) return;
+        currentPlayer = (currentPlayer + 1) % gameConfig.playerCount;
+        moveMadeThisTurn = false;
+        updateUI();
+    }
+
+    function updateUI() {
+        renderPlayerPiece();
+        highlightValidMoves();
+        updateTurnIndicator();
+        updateInventoryUI();
+        updateRaftProgressUI();
+        nextTurnBtn.disabled = !moveMadeThisTurn;
+        updateDraggableState();
+        document.querySelectorAll('.board-space[data-id]').forEach(el => { if(revealedTiles.has(el.dataset.id)) el.classList.remove('fog'); else el.classList.add('fog'); });
+    }
+
+    function renderPlayerPiece() {
+        const spaceEl = document.getElementById(`space-${teamPosition}`);
+        const piece = document.getElementById('player-piece-1');
+        if (spaceEl && piece) {
+            const slot = spaceEl.querySelector('.piece-slot');
+            if (slot) {
+                slot.appendChild(piece);
+                piece.style.top = '50%'; piece.style.left = '50%'; piece.style.transform = 'translate(-50%, -50%)';
+                piece.style.backgroundColor = gameConfig.players[currentPlayer].color;
+            }
+        }
+    }
+
+    function highlightValidMoves() {
+        document.querySelectorAll('.board-space').forEach(s => s.classList.remove('valid-move'));
+        if (gameActive && !moveMadeThisTurn) {
+            const adjacentIds = getAdjacentLocations(teamPosition);
+            adjacentIds.forEach(connId => {
+                if(revealedTiles.has(connId)) {
+                    const connEl = document.getElementById(`space-${connId}`);
+                    if (connEl) connEl.classList.add('valid-move');
+                }
+            });
+        }
+    }
+
+    function updateTurnIndicator() {
+        const player = gameConfig.players[currentPlayer];
+        turnIndicator.textContent = `${player.name}'s Turn to lead`;
+        turnIndicator.style.backgroundColor = player.color + '33';
+        turnIndicator.style.color = player.color;
+    }
+
+    function updateInventoryUI() {
+        inventoryList.innerHTML = '';
+        if (teamInventory.length === 0) { inventoryList.innerHTML = '<li class="text-gray-500">Nothing yet...</li>'; } else { teamInventory.forEach(item => { const li = document.createElement('li'); li.textContent = item; inventoryList.appendChild(li); }); }
+    }
+    
+    function updateRaftProgressUI() {
+        raftProgressList.innerHTML = '';
+        raftRequirements.forEach(item => { const li = document.createElement('li'); const hasItem = teamInventory.includes(item); li.innerHTML = `<span class="${hasItem ? 'text-green-600 line-through' : 'text-red-600'}">${hasItem ? '✅' : '❌'} ${item}</span>`; raftProgressList.appendChild(li); });
+    }
+
+    function updateDraggableState() {
+        const piece = document.getElementById('player-piece-1');
+        if (piece) piece.setAttribute('draggable', 'true');
+    }
+    
+    function resetGame() {
+        gameActive = false;
+        adminPage.classList.remove('hidden');
+        gamePage.classList.add('hidden');
+        document.body.classList.remove('game-active-body');
+        stopAudio();
+        teamInventory = [];
+        currentPlayer = 0;
+        moveMadeThisTurn = false;
+        revealedTiles.clear();
+        clearedObstacles.clear();
+        pendingTargetLocationId = null;
+        chatHistory = [];
+        currentPuzzleState = null; 
+        chatLog.innerHTML = '';
+        inventoryList.innerHTML = '';
+        raftProgressList.innerHTML = '';
+        turnIndicator.textContent = '';
+        renderPlayerEditor();
+    }
+
+    playerCountSelect.addEventListener('change', renderPlayerEditor);
+    
+    storyFileInput.addEventListener('change', (e) => { const file = e.target.files[0]; if (file) { const reader = new FileReader(); reader.onload = (event) => { storyContextInput.value = event.target.result; }; reader.readAsText(file); } });
+
+    toggleGmBtn.addEventListener('click', () => { gmPanel.classList.toggle('gm-expanded'); });
+
+    startGameBtn.addEventListener('click', () => {
+        gameActive = true; 
+        const setupVoice = document.getElementById('voice-mode-setup');
+        if (setupVoice && voiceModeCheckbox) { voiceModeCheckbox.checked = setupVoice.checked; }
+        
+        // Store API key from input
+        const apiKeyInput = document.getElementById('api-key-input');
+        if (apiKeyInput) {
+            gameConfig.apiKey = apiKeyInput.value.trim();
+        }
+        
+        const contextText = storyContextInput.value.trim();
+        activeSystemPrompt = baseSystemPrompt;
+        if (contextText) { activeSystemPrompt += `\n\nIMPORTANT: The class is learning these words or sentences:\n"${contextText}"\n\nNEW INSTRUCTIONS: When generating the [PUZZLE], you MUST use this list.`; }
+        
+        adminPage.classList.add('hidden');
+        gamePage.classList.remove('hidden');
+        document.body.classList.add('game-active-body');
+        initializeGrid();
+
+        // Initial Intro - Just text, no auto-play
+        appendChatMessage(INTRO_SCRIPT, 'GM');
+        
+        // Start prefetching neighbors immediately after start
+        setTimeout(prefetchNextMoves, 1000);
+    });
+    
+    nextTurnBtn.addEventListener('click', switchPlayer);
+    howToBtnAdmin.addEventListener('click', () => howToModal.classList.remove('modal-hidden'));
+    howToBtnGame.addEventListener('click', () => howToModal.classList.remove('modal-hidden'));
+    closeHowToBtn.addEventListener('click', () => howToModal.classList.add('modal-hidden'));
+    
+    // Updated Restart Logic with Custom Modal
+    restartBtn.addEventListener('click', () => {
+        restartModal.classList.remove('modal-hidden');
+    });
+    
+    cancelRestartBtn.addEventListener('click', () => {
+        restartModal.classList.add('modal-hidden');
+    });
+    
+    confirmRestartBtn.addEventListener('click', () => {
+        restartModal.classList.add('modal-hidden');
+        resetGame();
+    });
+    
+    sendChatBtn.addEventListener('click', handleSendChat);
+    chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleSendChat(); });
+
+    // Helper function to handle movement to a location
+    function attemptMoveToLocation(newId) {
+        if (!gameActive) return false;
+        if (!newId) return false;
+        
+        const adjacentIds = getAdjacentLocations(teamPosition);
+        if (!adjacentIds.includes(newId)) {
+            console.log("Invalid move: Not adjacent");
+            return false;
+        }
+        
+        const targetLoc = gameConfig.gameData.find(l => l.id === newId);
+        if (targetLoc && targetLoc.obstacle && !clearedObstacles.has(newId)) {
+            // STOP AUDIO IF BLOCKED
+            stopAudio();
+            
+            pendingTargetLocationId = newId;
+            appendChatMessage(`You try to move to the ${targetLoc.name}, but something blocks your way...`, 'System');
+            
+            // Trigger Obstacle Puzzle IMMEDIATELY
+            checkAndTriggerPuzzle(targetLoc, gameConfig.players[currentPlayer]);
+            
+            return false; // Stop movement until cleared
+        }
+        
+        teamPosition = newId; 
+        moveMadeThisTurn = true; 
+        revealTiles(teamPosition); 
+        handleLocationAction(teamPosition); 
+        updateUI();
+        return true;
+    }
+    
+    // Mouse/Touch drag events
+    board.addEventListener('dragstart', (e) => { if (e.target.classList.contains('player-piece')) { e.dataTransfer.setData('text/plain', e.target.id); setTimeout(() => e.target.classList.add('dragging'), 0); } else { e.preventDefault(); } });
+    board.addEventListener('dragend', (e) => { if (e.target.classList.contains('player-piece')) e.target.classList.remove('dragging'); });
+    board.addEventListener('dragover', (e) => { e.preventDefault(); const ts = e.target.closest('.board-space'); if (ts && !ts.classList.contains('water')) ts.classList.add('drag-over'); });
+    board.addEventListener('dragleave', (e) => { const ts = e.target.closest('.board-space'); if (ts) ts.classList.remove('drag-over'); });
+    
+    board.addEventListener('drop', (e) => { 
+        e.preventDefault(); 
+        const ts = e.target.closest('.board-space'); 
+        if (ts && !ts.classList.contains('water')) { 
+            ts.classList.remove('drag-over'); 
+            attemptMoveToLocation(ts.dataset.id);
+        } 
+    });
+    
+    // Touch events for mobile
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchTarget = null;
+    
+    board.addEventListener('touchstart', (e) => {
+        if (!gameActive) return;
+        const touch = e.touches[0];
+        touchStartX = touch.clientX;
+        touchStartY = touch.clientY;
+        touchTarget = e.target.closest('.board-space');
+        
+        // If touching a valid move hex, highlight it
+        if (touchTarget && touchTarget.classList.contains('valid-move')) {
+            touchTarget.classList.add('drag-over');
+        }
+    }, { passive: true });
+    
+    board.addEventListener('touchmove', (e) => {
+        if (!touchTarget) return;
+        e.preventDefault(); // Prevent scrolling during drag
+    }, { passive: false });
+    
+    board.addEventListener('touchend', (e) => {
+        if (!gameActive || !touchTarget) return;
+        
+        const touch = e.changedTouches[0];
+        const deltaX = Math.abs(touch.clientX - touchStartX);
+        const deltaY = Math.abs(touch.clientY - touchStartY);
+        
+        // If moved less than 10px, treat as tap
+        if (deltaX < 10 && deltaY < 10) {
+            // Tap-to-move: if tapping a valid move hex, move there
+            if (touchTarget.classList.contains('valid-move') && !touchTarget.classList.contains('water')) {
+                touchTarget.classList.remove('drag-over');
+                attemptMoveToLocation(touchTarget.dataset.id);
+            }
+        } else {
+            // Was a drag, check if dropped on valid location
+            const dropTarget = document.elementFromPoint(touch.clientX, touch.clientY);
+            const targetSpace = dropTarget ? dropTarget.closest('.board-space') : null;
+            if (targetSpace && targetSpace.classList.contains('valid-move') && !targetSpace.classList.contains('water')) {
+                attemptMoveToLocation(targetSpace.dataset.id);
+            }
+        }
+        
+        // Cleanup
+        if (touchTarget) {
+            touchTarget.classList.remove('drag-over');
+        }
+        touchTarget = null;
+    }, { passive: true });
+    
+    // Also allow tap-to-move on valid hexes (easier for mobile)
+    board.addEventListener('click', (e) => {
+        if (!gameActive) return;
+        const clickedSpace = e.target.closest('.board-space');
+        if (clickedSpace && clickedSpace.classList.contains('valid-move') && !clickedSpace.classList.contains('water')) {
+            attemptMoveToLocation(clickedSpace.dataset.id);
+        }
+    });
+
+    renderPlayerEditor();
+  </script>
+</body>
+</html>
